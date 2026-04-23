@@ -4,6 +4,7 @@ const WIN_VALUE = 2048;
 const STORAGE_KEY = "game2048BestScore";
 const MOVE_ANIMATION_MS = 130;
 const SWIPE_THRESHOLD = 32;
+const BOOST_TILE_THRESHOLD = 32;
 
 const boardElement = document.getElementById("board");
 const gridElement = document.getElementById("grid");
@@ -26,6 +27,7 @@ let gameOver = false;
 let tileIdCounter = 0;
 let isAnimating = false;
 const tileElements = new Map();
+let audioContext = null;
 
 let touchStartX = 0;
 let touchStartY = 0;
@@ -108,6 +110,7 @@ function mergeLine(lineTiles) {
   const mergedResult = [];
   let lineScore = 0;
   let mergedInLine = false;
+  const createdValues = [];
 
   for (const tile of lineTiles) {
     const prevTile = mergedResult[mergedResult.length - 1];
@@ -117,12 +120,13 @@ function mergeLine(lineTiles) {
       prevTile.justMerged = true;
       lineScore += prevTile.value;
       mergedInLine = true;
+      createdValues.push(prevTile.value);
     } else {
       mergedResult.push(tile);
     }
   }
 
-  return { mergedResult, lineScore, mergedInLine };
+  return { mergedResult, lineScore, mergedInLine, createdValues };
 }
 
 function getLineCoordinates(direction, index) {
@@ -148,6 +152,7 @@ function moveTiles(direction) {
 
   let boardChanged = false;
   let moveScoreGain = 0;
+  const createdValues = [];
   const nextBoard = createEmptyBoard();
 
   for (const tile of tiles) {
@@ -161,7 +166,9 @@ function moveTiles(direction) {
   for (let i = 0; i < GRID_SIZE; i += 1) {
     const coords = getLineCoordinates(direction, i);
     const lineTiles = coords.map((coord) => board[coord.row][coord.col]).filter(Boolean);
-    const { mergedResult, lineScore, mergedInLine } = mergeLine(lineTiles);
+    const lineResult = mergeLine(lineTiles);
+    const { mergedResult, lineScore, mergedInLine } = lineResult;
+    createdValues.push(...lineResult.createdValues);
     moveScoreGain += lineScore;
 
     for (let position = 0; position < mergedResult.length; position += 1) {
@@ -188,6 +195,7 @@ function moveTiles(direction) {
   tiles = board.flat().filter(Boolean);
   score += moveScoreGain;
   updateBestScore(score);
+  playMergeSounds(createdValues);
 
   spawnRandomTile();
   checkWin();
@@ -399,6 +407,80 @@ function updateBestScore(nextScore) {
     window.localStorage.setItem(STORAGE_KEY, String(bestScore));
   } catch (error) {
     // Local storage may be unavailable in privacy contexts.
+  }
+}
+
+function ensureAudioContext() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) {
+    return null;
+  }
+
+  if (!audioContext) {
+    audioContext = new AudioContextClass();
+  }
+
+  if (audioContext.state === "suspended") {
+    audioContext.resume().catch(() => {
+      // Ignore resume failures until the next user interaction.
+    });
+  }
+
+  return audioContext;
+}
+
+function playTone(frequency, durationSeconds, type, gainValue, startTimeOffset = 0) {
+  const context = ensureAudioContext();
+  if (!context) {
+    return;
+  }
+
+  const oscillator = context.createOscillator();
+  const gainNode = context.createGain();
+  const startTime = context.currentTime + startTimeOffset;
+  const endTime = startTime + durationSeconds;
+
+  oscillator.type = type;
+  oscillator.frequency.setValueAtTime(frequency, startTime);
+  gainNode.gain.setValueAtTime(0.0001, startTime);
+  gainNode.gain.exponentialRampToValueAtTime(gainValue, startTime + 0.02);
+  gainNode.gain.exponentialRampToValueAtTime(0.0001, endTime);
+
+  oscillator.connect(gainNode);
+  gainNode.connect(context.destination);
+  oscillator.start(startTime);
+  oscillator.stop(endTime);
+}
+
+function playBoostSound() {
+  playTone(880, 0.12, "triangle", 0.055);
+}
+
+function playWinSound() {
+  playTone(523.25, 0.16, "sine", 0.08, 0);
+  playTone(659.25, 0.16, "sine", 0.08, 0.12);
+  playTone(783.99, 0.22, "sine", 0.09, 0.24);
+}
+
+function playMergeSounds(newValues) {
+  let shouldPlayBoost = false;
+  let winCount = 0;
+
+  for (const value of newValues) {
+    if (value === WIN_VALUE) {
+      winCount += 1;
+    } else if (value > BOOST_TILE_THRESHOLD) {
+      shouldPlayBoost = true;
+    }
+  }
+
+  if (shouldPlayBoost) {
+    playBoostSound();
+  }
+
+  for (let i = 0; i < winCount; i += 1) {
+    // Stagger repeated 2048 events so individual win tones remain audible.
+    window.setTimeout(playWinSound, i * 240);
   }
 }
 
