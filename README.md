@@ -1,8 +1,14 @@
 # 2048 Game (Vanilla HTML/CSS/JS)
 
+[![Deployed on Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-000000?logo=vercel&logoColor=white)](https://2048-game-five-inky.vercel.app/)
+
 A polished, responsive, single-player 2048 clone built from scratch using plain HTML, CSS, and JavaScript.
 
 This project is designed to be portfolio-friendly and production-quality while staying lightweight and framework-free.
+
+## Live Demo
+
+Play it here: [https://2048-game-five-inky.vercel.app/](https://2048-game-five-inky.vercel.app/)
 
 ## Features
 
